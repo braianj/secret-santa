@@ -1,5 +1,6 @@
 import { draw, DrawError } from './draw.js'
 import { encode, decode } from './codec.js'
+import { sanitize, digits } from './state.js'
 
 const KEY = 'secret-santa:v1'
 const app = document.getElementById('app')
@@ -7,14 +8,13 @@ const app = document.getElementById('app')
 const esc = s =>
   String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const uid = () => Math.random().toString(36).slice(2, 10)
-const digits = s => String(s ?? '').replace(/\D/g, '')
 
 const newGroup = name => ({ id: uid(), name, budget: '', date: '', participants: [], exclusions: [], result: null, links: {}, sent: {} })
 
 function load() {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY))
-    if (s && Array.isArray(s.groups) && s.groups.length) return s
+    const s = sanitize(JSON.parse(localStorage.getItem(KEY)))
+    if (s) return s
   } catch {}
   const groups = [newGroup('Familia'), newGroup('Amigos')]
   return { groups, activeId: groups[0].id }
@@ -54,14 +54,14 @@ function renderAdmin() {
   const g = active()
   const locked = !!g.result
   const ps = g.participants
-  const options = ps.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')
+  const options = ps.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
 
   app.innerHTML = `
     <header class="top"><h1>🎅 Amigo Invisible</h1></header>
 
     <nav class="tabs">
       ${state.groups
-        .map(x => `<button class="tab ${x.id === g.id ? 'on' : ''}" data-action="tab" data-id="${x.id}">${esc(x.name || 'Sin nombre')}</button>`)
+        .map(x => `<button class="tab ${x.id === g.id ? 'on' : ''}" data-action="tab" data-id="${esc(x.id)}">${esc(x.name || 'Sin nombre')}</button>`)
         .join('')}
       <button class="tab add" data-action="add-group">+ Grupo</button>
     </nav>
@@ -86,7 +86,7 @@ function renderAdmin() {
           .map(
             p => `<li>
               <span><strong>${esc(p.name)}</strong> <span class="muted">${p.phone ? '+' + esc(p.phone) : 'sin teléfono'}</span></span>
-              ${locked ? '' : `<button class="icon" title="Quitar" data-action="del-person" data-id="${p.id}">✕</button>`}
+              ${locked ? '' : `<button class="icon" title="Quitar" data-action="del-person" data-id="${esc(p.id)}">✕</button>`}
             </li>`,
           )
           .join('')}
@@ -139,8 +139,8 @@ function renderAdmin() {
                    p => `<li>
                      <span>${g.sent[p.id] ? '✅' : '⬜'} <strong>${esc(p.name)}</strong></span>
                      <span class="actions">
-                       <a class="btn wa" href="${esc(waUrl(g, p))}" target="_blank" rel="noopener" data-action="sent" data-id="${p.id}">WhatsApp</a>
-                       <button class="btn ghost" data-action="copy" data-id="${p.id}">Copiar link</button>
+                       <a class="btn wa" href="${esc(waUrl(g, p))}" target="_blank" rel="noopener" data-action="sent" data-id="${esc(p.id)}">WhatsApp</a>
+                       <button class="btn ghost" data-action="copy" data-id="${esc(p.id)}">Copiar link</button>
                      </span>
                    </li>`,
                  )
@@ -259,10 +259,10 @@ app.addEventListener('change', async e => {
     renderAdmin()
   } else if (el.dataset.action === 'import' && el.files?.[0]) {
     try {
-      const data = JSON.parse(await el.files[0].text())
-      if (!Array.isArray(data?.groups) || !data.groups.length) throw new Error()
+      const data = sanitize(JSON.parse(await el.files[0].text()))
+      if (!data) throw new Error()
       if (!confirm('Esto reemplaza todos los datos actuales. ¿Seguir?')) return
-      state = { groups: data.groups, activeId: data.activeId ?? data.groups[0].id }
+      state = data
       error = ''
     } catch {
       error = 'Ese archivo no es un backup válido.'
