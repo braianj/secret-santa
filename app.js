@@ -1,6 +1,6 @@
 import { draw, DrawError } from './draw.js'
 import { encode, decode } from './codec.js'
-import { createKeys, encryptFor, decryptWith, isValidPub } from './crypto.js'
+import { createKeys, encryptAllPadded, decryptWith, isValidPub } from './crypto.js'
 import { sanitize, digits, parseCodes, codeFor, ID_RE } from './state.js'
 
 const STATE_KEY = 'secret-santa:v2'
@@ -276,12 +276,14 @@ const actions = {
       return
     }
     // The plain result only lives in this function; only the encrypted links are stored.
-    const links = {}
-    for (const [giver, receiver] of Object.entries(result)) {
-      const p = byId(g, giver)
-      links[giver] = await encryptFor(p.pub, { g: p.name, r: nameOf(g, receiver), n: g.name, b: g.budget, d: g.date })
-    }
-    g.links = links
+    const pairs = Object.entries(result)
+    const blobs = await encryptAllPadded(
+      pairs.map(([giver, receiver]) => {
+        const p = byId(g, giver)
+        return { pub: p.pub, data: { g: p.name, r: nameOf(g, receiver), n: g.name, b: g.budget, d: g.date } }
+      }),
+    )
+    g.links = Object.fromEntries(pairs.map(([giver], i) => [giver, blobs[i]]))
     g.drawn = true
     g.sent = {}
   },
@@ -338,6 +340,7 @@ async function loadCodes(text) {
     return
   }
   const problems = []
+  const replaced = []
   let loaded = 0
   for (const c of found) {
     const g = state.groups.find(x => x.id === c.gid)
@@ -345,12 +348,16 @@ async function loadCodes(text) {
     if (!p) problems.push('un código no corresponde a nadie de tus grupos (¿lo borraste y lo volviste a agregar?)')
     else if (g.drawn) problems.push(`${p.name}: el grupo "${g.name}" ya está sorteado`)
     else if (!(await isValidPub(c.pub))) problems.push(`${p.name}: el código está incompleto`)
-    else {
+    else if (p.pub !== c.pub) {
+      if (p.pub) replaced.push(`${p.name} (${g.name})`)
       p.pub = c.pub
       loaded++
     }
   }
   if (loaded) notice = `Se ${loaded === 1 ? 'cargó 1 código' : `cargaron ${loaded} códigos`}.`
+  if (replaced.length)
+    notice += ` Ojo: se reemplazó el código anterior de ${[...new Set(replaced)].join(', ')}. Si esa persona no abrió una invitación nueva, revisá quién te lo mandó.`
+  if (!loaded && !problems.length) notice = 'Esos códigos ya estaban cargados.'
   if (problems.length) error = `No se cargaron: ${[...new Set(problems)].join('; ')}.`
 }
 

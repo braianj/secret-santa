@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createKeys, encryptFor, decryptWith, isValidPub } from '../crypto.js'
+import { createKeys, encryptFor, encryptAllPadded, decryptWith, isValidPub } from '../crypto.js'
 import { parseCodes, codeFor, PUB_RE, BLOB_RE } from '../state.js'
 
 const data = { g: 'Begoña', r: 'José 🎄', n: 'Familia', b: '$20.000', d: '2026-12-24' }
@@ -14,6 +14,19 @@ test('only the owner key opens a result', async () => {
   assert.ok(!blob.includes('Jos'))
   assert.deepEqual(await decryptWith(ana.privateJwk, blob), data)
   assert.equal(await decryptWith(beto.privateJwk, blob), null)
+})
+
+test('padded results all have the same length and still decrypt', async () => {
+  const keys = await Promise.all([1, 2, 3].map(() => createKeys()))
+  const names = ['Al', 'Maximiliano Fernández', 'Bea 🎄']
+  const blobs = await encryptAllPadded(keys.map((k, i) => ({ pub: k.pub, data: { ...data, r: names[i] } })))
+  assert.equal(new Set(blobs.map(b => b.length)).size, 1)
+  for (const [i, k] of keys.entries()) assert.equal((await decryptWith(k.privateJwk, blobs[i])).r, names[i])
+})
+
+test('refuses a pad size smaller than the data', async () => {
+  const k = await createKeys()
+  await assert.rejects(encryptFor(k.pub, data, 10), RangeError)
 })
 
 test('the same data encrypts differently each time', async () => {

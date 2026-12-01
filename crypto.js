@@ -34,11 +34,29 @@ export async function isValidPub(pub) {
   }
 }
 
-export async function encryptFor(pub, data) {
+const plainBytes = data => new TextEncoder().encode(JSON.stringify(data))
+
+/**
+ * Encrypts one result per giver, all padded to the same length. Ciphertext length would
+ * otherwise reveal the receiver's name length to whoever holds the links (the organizer).
+ * @param {Array<{pub: string, data: object}>} items
+ * @returns {Promise<string[]>}
+ */
+export async function encryptAllPadded(items) {
+  const size = Math.max(...items.map(i => plainBytes(i.data).length))
+  return Promise.all(items.map(i => encryptFor(i.pub, i.data, size)))
+}
+
+export async function encryptFor(pub, data, padTo = 0) {
+  const body = plainBytes(data)
+  if (body.length > padTo && padTo) throw new RangeError('padTo is smaller than the data')
+  // Trailing spaces are valid JSON whitespace, so decrypt needs no unpadding step.
+  const plain = new Uint8Array(Math.max(body.length, padTo)).fill(0x20)
+  plain.set(body)
   const eph = await subtle.generateKey(EC, true, ['deriveKey'])
   const key = await aesKey(eph.privateKey, await importPub(pub))
   const iv = crypto.getRandomValues(new Uint8Array(IV))
-  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(data))))
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, plain))
   const out = new Uint8Array(EPH + IV + ct.length)
   out.set(new Uint8Array(await subtle.exportKey('raw', eph.publicKey)))
   out.set(iv, EPH)
