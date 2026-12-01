@@ -43,7 +43,7 @@ test('fails when exclusions make it impossible', () => {
   assert.throws(() => draw(['a', 'b', 'c'], [['c', 'a'], ['c', 'b']]), DrawError)
 })
 
-test('codec round-trips unicode and hides the plain name', () => {
+test('codec round-trips unicode and hides the plain text', () => {
   const data = { g: 'Begoña', r: 'José 🎄', n: 'Familia', b: '$20.000', d: '2026-12-24' }
   const p = encode(data)
   assert.deepEqual(decode(p), data)
@@ -51,6 +51,6 @@ test('codec round-trips unicode and hides the plain name', () => {
   assert.notEqual(encode(data), encode(data), 'random salt')
 })
 
-test('codec rejects garbage', () => {
-  for (const bad of ['', 'abc', '!!!', encode({ x: 1 }), encode('str')]) assert.equal(decode(bad), null)
+test('codec rejects garbage and non-objects', () => {
+  for (const bad of ['', 'abc', '!!!', encode('str'), encode([1, 2]), encode(null)]) assert.equal(decode(bad), null)
 })
